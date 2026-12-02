@@ -1,0 +1,604 @@
+{
+  "name": "UC_03_Opportunity_Sizing_and_QA",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "02f0a22b-e276-49c7-8563-9e7b8df9030e",
+      "name": "When clicking ‘Execute workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "raw_feedback",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "0bf186a3-cb85-49d2-9141-6e71a2abf2b0",
+      "name": "Read raw_feedback",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        208
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const priorityRegex = /\\b(repeat|retention|frequency|cohort|transacting|plus|subscription|beauty|salon|native|churn)\\b/i;\nconst matches = $input.all()\n  .filter(i => String(i.json.source_bias_tier || '').toLowerCase() === 'macro_benchmark')\n  .filter(i => priorityRegex.test(String(i.json.text || '')))\n  .slice(0, 25)\n  .map(i => ({ json: { type: 'ir_benchmark', excerpt: String(i.json.text).slice(0, 900) } }));\n\nif (matches.length === 0) {\n  return [{ json: { type: 'ir_benchmark', excerpt: 'No matching IR benchmark excerpts found in raw_feedback.' } }];\n}\nreturn matches;"
+      },
+      "id": "693bd182-dd3c-4c02-be0a-570a78b42088",
+      "name": "Filter Top 25 IR Benchmarks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1038955022,
+          "mode": "list",
+          "cachedResultName": "opportunity_matrix",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1038955022"
+        },
+        "keepFirstRow": true
+      },
+      "id": "624c6a37-2047-4919-af12-6a8292b59c22",
+      "name": "Clear opportunity_matrix",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1241176081,
+          "mode": "list",
+          "cachedResultName": "structured_signals",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1241176081"
+        },
+        "options": {}
+      },
+      "id": "7e4617d6-f23d-4cff-a9e1-c3b3275a5304",
+      "name": "Read structured_signals",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const seen = new Set();\nconst seenQuotes = new Set();\nconst rows = [];\nfor (const i of $input.all()) {\n  const r = i.json;\n  const qKey = String(r.quote_verbatim || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);\n  if (!r.record_id || seen.has(r.record_id)) continue;\n  if (qKey && seenQuotes.has(qKey)) continue;\n  seen.add(r.record_id);\n  if (qKey) seenQuotes.add(qKey);\n  rows.push(r);\n}\n\nconst groups = {};\nconst tagVerticals = {};\n\nfor (const r of rows) {\n  if (String(r.sentiment || '').toLowerCase() === 'positive') continue;\n  const tag = r.unmet_need_tag || 'other';\n  let vert = r.service_vertical || 'unknown';\n  if (vert === 'unknown' && tag === 'other') continue;\n  if (vert === 'unknown') vert = 'platform_wide';\n\n  if (!tagVerticals[tag]) tagVerticals[tag] = new Set();\n  tagVerticals[tag].add(vert);\n\n  const key = `${tag}__${vert}`;\n  if (!groups[key]) {\n    groups[key] = {\n      unmet_need_tag: tag,\n      service_vertical: vert,\n      raw_count: 0,\n      weighted_score: 0,\n      sources: new Set(),\n      off_app_count: 0,\n      silent_churn_count: 0,\n      quotes: []\n    };\n  }\n  const g = groups[key];\n  g.raw_count += 1;\n  g.weighted_score += Number(r.source_weight || 1);\n  g.sources.add(r.source);\n  if (r.off_app_alternative && r.off_app_alternative !== 'none_mentioned') g.off_app_count += 1;\n  if (String(r.silent_churn_signal).toLowerCase() === 'true') g.silent_churn_count += 1;\n  if (g.quotes.length < 3 && r.quote_verbatim) g.quotes.push(r.quote_verbatim);\n}\n\nreturn Object.values(groups)\n  .filter(g => g.sources.size >= 2)\n  .map(g => ({\n    json: {\n      unmet_need_tag: g.unmet_need_tag,\n      service_vertical: g.service_vertical,\n      raw_count: g.raw_count,\n      weighted_score: Number(g.weighted_score.toFixed(2)),\n      source_diversity: g.sources.size,\n      off_app_leakage_pct: `${Math.round((g.off_app_count / g.raw_count) * 100)}%`,\n      silent_churn_pct: `${Math.round((g.silent_churn_count / g.raw_count) * 100)}%`,\n      vertical_spread: tagVerticals[g.unmet_need_tag]?.size || 1,\n      ninety_day_lift_hypothesis: `Quotes: ${g.quotes.join(' || ')}`\n    }\n  }))\n  .sort((a, b) => b.json.weighted_score - a.json.weighted_score);"
+      },
+      "id": "4692951a-d795-4053-95ec-256486533d1a",
+      "name": "Quantify Opportunity Matrix",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1038955022,
+          "mode": "list",
+          "cachedResultName": "opportunity_matrix",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1038955022"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "unmet_need_tag",
+              "displayName": "unmet_need_tag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_vertical",
+              "displayName": "service_vertical",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_count",
+              "displayName": "raw_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "weighted_score",
+              "displayName": "weighted_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_diversity",
+              "displayName": "source_diversity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "off_app_leakage_pct",
+              "displayName": "off_app_leakage_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ninety_day_lift_hypothesis",
+              "displayName": "ninety_day_lift_hypothesis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "6ae9c7ae-6eb9-40f3-ab5f-5cd8d7dfead3",
+      "name": "Write opportunity_matrix",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        -256
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "13dca4f8-bb64-495b-a1cf-7e8f2da7d9e5",
+      "name": "Combine Matrix & IR",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        912,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const all = $input.all().map(i => i.json);\nconst matrix = all.filter(x => x.unmet_need_tag);\nconst benchmarks = all.filter(x => x.type === 'ir_benchmark').map(x => x.excerpt);\nconst positives = all.filter(x => x.type === 'returner_positive');\n\nif (matrix.length === 0) {\n  throw new Error('Opportunity matrix is empty (0 rows passed source_diversity >= 2). Process more sources in Workflow 2 first.');\n}\n\nreturn [{\n  json: {\n    payload: JSON.stringify({\n      opportunity_matrix: matrix,\n      returner_positive_quotes: positives,\n      uc_ir_benchmarks: benchmarks\n    })\n  }\n}];"
+      },
+      "id": "ec209607-fc86-4a73-a6f0-ed29977556eb",
+      "name": "Pack Synthesis Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    systemInstruction: {\n      parts: [{\n        text: \"You are a Principal Product Manager at Urban Company India. STRICT SCOPE: Urban Company India ONLY — all other countries (UAE, Saudi Arabia, Singapore, Australia, US, UK, NZ, Canada) and InstaHelp/maid/domestic-help services are strictly out of scope. Start the Markdown report with this EXACT H1 heading: '# Urban Company India: 90-Day Repeat Booking Growth Strategy Report' (never shorten 'Urban Company'). PII RULE: Never output personal names of partners, technicians, or customers, phone numbers, or emails anywhere in the report; replace any personal name with [Partner] or [Customer].\\n\\nUsing ONLY the provided opportunity_matrix, returner_positive_quotes, and uc_ir_benchmarks, produce a crisp Markdown report with these exact sections:\\n(1) **Top 5 Opportunity Areas (Ranked by Weighted Score):** Rank the Top 5 non-'other' opportunity rows strictly descending by weighted_score to lift 90-day repeat bookings without changing base pricing or partner payouts (include pricing_upsell_shock only via upfront itemized transparency/UX, never discounting). Columns: Rank & Opportunity Tag, Service Vertical, Weighted Score, Off-App Leakage (%), Silent Churn (%), Vertical Spread, Value vs. Effort (Quick Win or Big Bet), Testable PM Hypothesis ('We believe that [change] for [users] will [outcome]. We will know we are right when [metric].').\\n(1b) **Core Vertical Spotlight:** Add a 3-row table surfacing the #1 highest weighted_score non-'other' opportunity for each core vertical — Beauty & Wellness (beauty_salon_women / mens_grooming / makeup_events / spa_massage), Home Hygiene (cleaning_pest), and Appliances & Repairs (appliances_repairs) — with columns: Core Vertical, Top Opportunity Tag, Weighted Score, Off-App Leakage (%), Silent Churn (%), Value vs. Effort, Recommended Lever (note if already in Top 5).\\n(2) **Customer Journey Dynamics:** Summarize how customers decide when service is needed, post-booking expectations, and what separates returners (using returner_positive_quotes) from off-platform switchers using anonymized verbatim quotes (zero maid/InstaHelp quotes).\\n(3) **Grounding Against UC IR Retention Benchmarks:** Anchor opportunities strictly to uc_ir_benchmarks.\\n(4) **Top 3 Blind Spots Needing User Interviews:** Focus on silent non-returners.\"\n      }]\n    },\n    contents: [{ parts: [{ text: $('Pack Synthesis Prompt').first().json.payload }] }],\n    generationConfig: {\n      thinkingConfig: { thinkingLevel: \"high\" }\n    }\n  })\n}}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "09bd657f-365b-4693-ae90-54d1189969ab",
+      "name": "Gemini Opportunity Synthesis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        240
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "M8bA0KThd0qphsqa",
+          "name": "Gemini HTTP Key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nif (resp.error) {\n  throw new Error(`Gemini Synthesis Error: ${JSON.stringify(resp.error).slice(0, 400)}`);\n}\n\nconst parts = resp.candidates?.[0]?.content?.parts || [];\nconst answerPart = parts.find(p => p.text && !p.thought) || parts[parts.length - 1];\nconst report = (answerPart?.text || '').trim();\n\nif (!report) {\n  throw new Error(`No report text returned. Raw response: ${JSON.stringify(resp).slice(0, 400)}`);\n}\n\nreturn [{\n  json: {\n    report_markdown: report,\n    finish_reason: resp.candidates?.[0]?.finishReason || 'unknown',\n    token_usage: resp.usageMetadata || {}\n  }\n}];"
+      },
+      "id": "f206ffda-3806-48e5-88a4-078eb980c18f",
+      "name": "Extract Clean Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "report_markdown",
+        "binaryPropertyName": "report",
+        "options": {
+          "fileName": "=UC_90_Day_Retention_Strategy_Report_{{ $now.setZone('Asia/Kolkata').toFormat('yyyy-MM-dd_HHmm') }}.md"
+        }
+      },
+      "id": "abbea963-ed09-4309-9cd3-4c673e19eee4",
+      "name": "Convert Report to File",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        2048,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "<YOUR_EMAIL_ADDRESS>",
+        "subject": "=Urban Company 90-Day Repeat Strategy Report ({{ $now.setZone('Asia/Kolkata').toFormat('dd MMM yyyy, HH:mm') }} IST)",
+        "message": "=<style>\n  div { font-family: Arial, sans-serif; font-size: 14px; line-height: 1.6; color: #222; max-width: 850px; }\n  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }\n  th, td { border: 1px solid #d0d7de; padding: 8px; }\n  th { background: #f6f8fa; text-align: left; }\n</style>\n<div>{{ $('Markdown to HTML').first().json.report_html }}</div>",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "report"
+              }
+            ]
+          }
+        }
+      },
+      "id": "ad35be86-732b-4e14-8dc3-4ec45fed7b0b",
+      "name": "Send a message",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2320,
+        240
+      ],
+      "webhookId": "cb89cdbc-f256-4114-92ed-c4e24b70f332",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "l8GWWuwyJPkD1eTh",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "markdownToHtml",
+        "markdown": "={{ $json.report_markdown }}",
+        "destinationKey": "report_html",
+        "options": {
+          "tables": true
+        }
+      },
+      "type": "n8n-nodes-base.markdown",
+      "typeVersion": 1,
+      "position": [
+        1808,
+        240
+      ],
+      "id": "2d9a0ef7-d5a6-495f-b13e-42a3ced36e4b",
+      "name": "Markdown to HTML"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        208
+      ],
+      "id": "7021a8ec-734b-4453-8668-607e2f8becce",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const positives = $input.all()\n  .map(i => i.json)\n  .filter(r => String(r.sentiment || '').toLowerCase() === 'positive' && r.quote_verbatim)\n  .sort((a, b) => Number(b.source_weight || 1) - Number(a.source_weight || 1))\n  .slice(0, 15)\n  .map(r => ({\n    json: {\n      type: 'returner_positive',\n      service_vertical: r.service_vertical || 'unknown',\n      rating: r.rating ?? '',\n      quote: r.quote_verbatim\n    }\n  }));\n\nreturn positives.length > 0\n  ? positives\n  : [{ json: { type: 'returner_positive', service_vertical: 'none', rating: '', quote: 'No positive returner quotes extracted.' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        0
+      ],
+      "id": "47b1c69c-147e-47cd-a939-9b121fd7d3a7",
+      "name": "Extract Positive Returner Quotes"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read raw_feedback",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Clear opportunity_matrix",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read raw_feedback": {
+      "main": [
+        [
+          {
+            "node": "Filter Top 25 IR Benchmarks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Top 25 IR Benchmarks": {
+      "main": [
+        [
+          {
+            "node": "Combine Matrix & IR",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Clear opportunity_matrix": {
+      "main": [
+        [
+          {
+            "node": "Read structured_signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read structured_signals": {
+      "main": [
+        [
+          {
+            "node": "Quantify Opportunity Matrix",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Positive Returner Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quantify Opportunity Matrix": {
+      "main": [
+        [
+          {
+            "node": "Write opportunity_matrix",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Combine Matrix & IR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Matrix & IR": {
+      "main": [
+        [
+          {
+            "node": "Pack Synthesis Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pack Synthesis Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini Opportunity Synthesis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Opportunity Synthesis": {
+      "main": [
+        [
+          {
+            "node": "Extract Clean Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Clean Report": {
+      "main": [
+        [
+          {
+            "node": "Markdown to HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Report to File": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markdown to HTML": {
+      "main": [
+        [
+          {
+            "node": "Convert Report to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Clear opportunity_matrix",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read raw_feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Positive Returner Quotes": {
+      "main": [
+        [
+          {
+            "node": "Combine Matrix & IR",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "85fd664e-50cf-40a1-b99b-67a7d4cae0ad",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "78e03ab888cc67a763af313541b8b6f9e3889bef4a7875ff86fcc18910f77762"
+  },
+  "nodeGroups": [],
+  "id": "B7cT571atifTHatZ",
+  "tags": []
+}

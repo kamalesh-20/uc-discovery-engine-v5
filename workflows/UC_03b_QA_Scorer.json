@@ -1,0 +1,230 @@
+{
+  "name": "UC_03b_QA_Scorer",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "aa9378c3-844e-4c4f-a59c-49ec57f86d8f",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1927263707,
+          "mode": "list",
+          "cachedResultName": "ai_evidence_log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1927263707"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "2fd412f8-67b8-4c61-bb4b-1e0da8751148",
+      "name": "Read Evidence Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst updates = [];\n\nlet totalGolden = 0;\nlet exactMatches = 0;\nlet verticalMatches = 0;\nlet themeMatches = 0;\nlet unlabeledCount = 0;\n\nconst failureBreakdown = {\n  exact_match: 0,\n  vertical_misclassification: 0,\n  theme_misclassification: 0,\n  both_misclassified: 0,\n  false_negative_drop: 0\n};\n\nconst mismatches = [];\n\nfor (let idx = 0; idx < rows.length; idx++) {\n  const j = rows[idx].json;\n  const version = String(j.prompt_fix_version || '').trim().toLowerCase();\n  if (version !== 'v5_golden') continue;\n\n  totalGolden++;\n  const rowNum = j.row_number || (idx + 2);\n  const hVert = String(j.human_vertical || '').trim().toLowerCase();\n  const aiVert = String(j.ai_vertical || '').trim().toLowerCase();\n  const hTheme = String(j.human_theme || '').trim().toLowerCase();\n  const aiTheme = String(j.ai_theme || '').trim().toLowerCase();\n  const existingFailure = String(j.failure_type || '').trim().toLowerCase();\n\n  if (!hVert || !hTheme) {\n    unlabeledCount++;\n    continue;\n  }\n\n  const vertMatch = hVert === aiVert;\n  const themeMatch = hTheme === aiTheme;\n  const isExactMatch = vertMatch && themeMatch;\n  const wasRejected =\n    existingFailure === 'low_confidence_rejected' ||\n    existingFailure === 'gemini_omitted_record' ||\n    existingFailure === 'false_negative_drop';\n  const isFalseNegative = wasRejected && hTheme !== 'other';\n  const finalMatch = isExactMatch && !isFalseNegative;\n\n  if (vertMatch) verticalMatches++;\n  if (themeMatch) themeMatches++;\n  if (finalMatch) exactMatches++;\n\n  let failureType = 'exact_match';\n  if (isFalseNegative) {\n    failureType = 'false_negative_drop';\n  } else if (!isExactMatch) {\n    if (!vertMatch && !themeMatch) {\n      failureType = 'both_misclassified';\n    } else if (!vertMatch) {\n      failureType = 'vertical_misclassification';\n    } else {\n      failureType = 'theme_misclassification';\n    }\n  }\n\n  if (!finalMatch) {\n    mismatches.push({\n      record_id: j.record_id,\n      human: `${hVert} | ${hTheme}`,\n      ai: `${aiVert} | ${aiTheme}`,\n      failure_type: failureType\n    });\n  }\n\n  failureBreakdown[failureType] = (failureBreakdown[failureType] || 0) + 1;\n\n  updates.push({\n    range: `ai_evidence_log!G${rowNum}:H${rowNum}`,\n    values: [[finalMatch ? 'TRUE' : 'FALSE', failureType]]\n  });\n}\n\nconst scoredCount = totalGolden - unlabeledCount;\nconst exactAccuracyPct = scoredCount > 0 ? Number(((exactMatches / scoredCount) * 100).toFixed(1)) : 0;\nconst verticalAccuracyPct = scoredCount > 0 ? Number(((verticalMatches / scoredCount) * 100).toFixed(1)) : 0;\nconst themeAccuracyPct = scoredCount > 0 ? Number(((themeMatches / scoredCount) * 100).toFixed(1)) : 0;\n\nreturn [{\n  json: {\n    golden_set_total: totalGolden,\n    scored_rows: scoredCount,\n    unlabeled_rows: unlabeledCount,\n    exact_matches: exactMatches,\n    exact_accuracy_pct: exactAccuracyPct,\n    vertical_accuracy_pct: verticalAccuracyPct,\n    theme_accuracy_pct: themeAccuracyPct,\n    gate_status: exactAccuracyPct >= 85 ? 'PASS (>= 85%)' : 'BELOW_TARGET (< 85%)',\n    failure_breakdown: failureBreakdown,\n    mismatches,\n    batch_body: JSON.stringify({\n      valueInputOption: 'USER_ENTERED',\n      data: updates\n    })\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "bc378fa2-54df-434d-b2fe-3ab42f44bb23",
+      "name": "Score Golden Set & Build Batch"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/values:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.batch_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "65a06761-5c6e-4835-9664-60f6d5a02451",
+      "name": "Write QA Results",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $('Score Golden Set & Build Batch').first().json;\nconst rawRows = $('Read Evidence Log').all();\n\nlet lastRejectedV5Row = 0;\nfor (let i = 0; i < rawRows.length; i++) {\n  const j = rawRows[i].json;\n  if (String(j.prompt_fix_version || '').trim().toLowerCase() === 'v5') {\n    const r = j.row_number || (i + 2);\n    if (r > lastRejectedV5Row) lastRejectedV5Row = r;\n  }\n}\n\nconst pool = {\n  acceptedTotal: 0,\n  acceptedExact: 0,\n  acceptedVert: 0,\n  acceptedTheme: 0,\n  rejectedTotal: 0,\n  rejectedStrictExact: 0,\n  rejectedTrueNeg: 0,\n  rejectedFalseNeg: 0\n};\n\nfor (let i = 0; i < rawRows.length; i++) {\n  const j = rawRows[i].json;\n  if (String(j.prompt_fix_version || '').trim().toLowerCase() !== 'v5_golden') continue;\n\n  const rowNum = j.row_number || (i + 2);\n  const hVert = String(j.human_vertical || '').trim().toLowerCase();\n  const aiVert = String(j.ai_vertical || '').trim().toLowerCase();\n  const hTheme = String(j.human_theme || '').trim().toLowerCase();\n  const aiTheme = String(j.ai_theme || '').trim().toLowerCase();\n  if (!hVert || !hTheme) continue;\n\n  const vertMatch = hVert === aiVert;\n  const themeMatch = hTheme === aiTheme;\n  const isRejectedPool = rowNum <= lastRejectedV5Row;\n\n  if (isRejectedPool) {\n    pool.rejectedTotal++;\n    if (hTheme === 'other') {\n      pool.rejectedTrueNeg++;\n      if (vertMatch && themeMatch) pool.rejectedStrictExact++;\n    } else {\n      pool.rejectedFalseNeg++;\n    }\n  } else {\n    pool.acceptedTotal++;\n    if (vertMatch) pool.acceptedVert++;\n    if (themeMatch) pool.acceptedTheme++;\n    if (vertMatch && themeMatch) pool.acceptedExact++;\n  }\n}\n\nconst pct = (num, den) => (den > 0 ? Number(((num / den) * 100).toFixed(1)) : 0);\nconst accExactPct = pct(pool.acceptedExact, pool.acceptedTotal);\nconst accVertPct = pct(pool.acceptedVert, pool.acceptedTotal);\nconst accThemePct = pct(pool.acceptedTheme, pool.acceptedTotal);\nconst rejTnPct = pct(pool.rejectedTrueNeg, pool.rejectedTotal);\nconst effMatches = pool.acceptedExact + pool.rejectedTrueNeg;\nconst effPct = pct(effMatches, summary.scored_rows);\n\nconst now = new Date();\nconst ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);\nconst pad = (n) => String(n).padStart(2, '0');\nconst months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\nconst fileStamp = `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())}_${pad(ist.getUTCHours())}${pad(ist.getUTCMinutes())}`;\nconst humanStamp = `${pad(ist.getUTCDate())} ${months[ist.getUTCMonth()]} ${ist.getUTCFullYear()}, ${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())} IST`;\n\nconst fb = summary.failure_breakdown || {};\nconst mismatches = summary.mismatches || [];\n\nconst mismatchMdRows = mismatches.length\n  ? mismatches.map((m, idx) => `| ${idx + 1} | \\`${m.record_id}\\` | ${m.human} | ${m.ai} | \\`${m.failure_type}\\` |`).join('\\n')\n  : '| - | None | - | - | - |';\n\nconst reportMd = `# Urban Company India: V5 Golden Set QA Score Report\n\n**Generated:** ${humanStamp}  \n**Dataset:** \\`UC_Discovery_DB\\` (\\`ai_evidence_log\\`, \\`prompt_fix_version = v5_golden\\`)  \n**Sample Size:** ${summary.scored_rows} scored / ${summary.golden_set_total} total (${summary.unlabeled_rows} unlabeled)\n\n---\n\n## 1. Executive Scorecard\n\n| Metric | Score | Percentage | Status |\n| :--- | :---: | :---: | :--- |\n| **Overall Strict Exact Match** | ${summary.exact_matches} / ${summary.scored_rows} | ${summary.exact_accuracy_pct}% | ${summary.gate_status} |\n| **Overall Vertical Accuracy** | - | ${summary.vertical_accuracy_pct}% | Diagnostic |\n| **Overall Theme Accuracy** | - | ${summary.theme_accuracy_pct}% | Diagnostic |\n| **Accepted Signals Exact Match (\\`structured_signals\\`)** | ${pool.acceptedExact} / ${pool.acceptedTotal} | ${accExactPct}% | ${accExactPct >= 85 ? 'PASS (>= 85%)' : 'BELOW_TARGET (< 85%)'} |\n| **Accepted Signals Vertical / Theme** | ${pool.acceptedVert} / ${pool.acceptedTheme} | ${accVertPct}% / ${accThemePct}% | Strategy Feed |\n| **Rejected Pool True-Negative Rate (\\`ai_evidence_log\\`)** | ${pool.rejectedTrueNeg} / ${pool.rejectedTotal} | ${rejTnPct}% | ${pool.rejectedFalseNeg} false-negative drops |\n| **Effective Pipeline Accuracy (Accepted Exact + True Neg)** | ${effMatches} / ${summary.scored_rows} | ${effPct}% | End-to-End Decision Quality |\n\n---\n\n## 2. Failure Taxonomy Breakdown\n\n| Failure Type | Count | Share (%) |\n| :--- | :---: | :---: |\n| \\`exact_match\\` | ${fb.exact_match || 0} | ${pct(fb.exact_match || 0, summary.scored_rows)}% |\n| \\`vertical_misclassification\\` | ${fb.vertical_misclassification || 0} | ${pct(fb.vertical_misclassification || 0, summary.scored_rows)}% |\n| \\`theme_misclassification\\` | ${fb.theme_misclassification || 0} | ${pct(fb.theme_misclassification || 0, summary.scored_rows)}% |\n| \\`both_misclassified\\` | ${fb.both_misclassified || 0} | ${pct(fb.both_misclassified || 0, summary.scored_rows)}% |\n| \\`false_negative_drop\\` | ${fb.false_negative_drop || 0} | ${pct(fb.false_negative_drop || 0, summary.scored_rows)}% |\n\n---\n\n## 3. Mismatch Audit Log (${mismatches.length} Rows)\n\n| # | Record ID | Human Label (Vertical \\\\| Theme) | AI Label (Vertical \\\\| Theme) | Failure Type |\n| :---: | :--- | :--- | :--- | :--- |\n${mismatchMdRows}\n`;\n\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst mismatchHtmlRows = mismatches.length\n  ? mismatches.map((m, idx) => `<tr><td style=\"padding:6px;border:1px solid #ddd;\">${idx + 1}</td><td style=\"padding:6px;border:1px solid #ddd;\"><code>${esc(m.record_id)}</code></td><td style=\"padding:6px;border:1px solid #ddd;\">${esc(m.human)}</td><td style=\"padding:6px;border:1px solid #ddd;\">${esc(m.ai)}</td><td style=\"padding:6px;border:1px solid #ddd;\"><code>${esc(m.failure_type)}</code></td></tr>`).join('')\n  : '<tr><td colspan=\"5\" style=\"padding:6px;border:1px solid #ddd;\">No mismatches</td></tr>';\n\nconst reportHtml = `\n<div style=\"font-family:Arial,sans-serif;color:#222;line-height:1.5;max-width:860px;\">\n  <h2 style=\"margin-bottom:4px;\">Urban Company India: V5 Golden Set QA Score Report</h2>\n  <p style=\"margin-top:0;color:#555;\">Generated: ${esc(humanStamp)} | Scored: ${summary.scored_rows}/${summary.golden_set_total} (Unlabeled: ${summary.unlabeled_rows})</p>\n\n  <h3>1. Executive Scorecard</h3>\n  <table style=\"border-collapse:collapse;width:100%;font-size:13px;\">\n    <thead>\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:8px;border:1px solid #ddd;text-align:left;\">Metric</th>\n        <th style=\"padding:8px;border:1px solid #ddd;\">Score</th>\n        <th style=\"padding:8px;border:1px solid #ddd;\">%</th>\n        <th style=\"padding:8px;border:1px solid #ddd;text-align:left;\">Status</th>\n      </tr>\n    </thead>\n    <tbody>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><b>Overall Strict Exact Match</b></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${summary.exact_matches}/${summary.scored_rows}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${summary.exact_accuracy_pct}%</td><td style=\"padding:6px;border:1px solid #ddd;\">${esc(summary.gate_status)}</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><b>Accepted Signals Exact Match</b></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pool.acceptedExact}/${pool.acceptedTotal}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${accExactPct}%</td><td style=\"padding:6px;border:1px solid #ddd;\">${accExactPct >= 85 ? 'PASS (>= 85%)' : 'BELOW_TARGET (< 85%)'}</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><b>Rejected Pool True-Negative Rate</b></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pool.rejectedTrueNeg}/${pool.rejectedTotal}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${rejTnPct}%</td><td style=\"padding:6px;border:1px solid #ddd;\">${pool.rejectedFalseNeg} false-negative drops</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><b>Effective Pipeline Accuracy</b></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${effMatches}/${summary.scored_rows}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${effPct}%</td><td style=\"padding:6px;border:1px solid #ddd;\">Accepted Exact + True Neg</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\">Overall Vertical / Theme Accuracy</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">-</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${summary.vertical_accuracy_pct}% / ${summary.theme_accuracy_pct}%</td><td style=\"padding:6px;border:1px solid #ddd;\">Diagnostic</td></tr>\n    </tbody>\n  </table>\n\n  <h3>2. Failure Taxonomy Breakdown</h3>\n  <table style=\"border-collapse:collapse;width:100%;font-size:13px;\">\n    <thead>\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:8px;border:1px solid #ddd;text-align:left;\">Failure Type</th>\n        <th style=\"padding:8px;border:1px solid #ddd;\">Count</th>\n        <th style=\"padding:8px;border:1px solid #ddd;\">Share (%)</th>\n      </tr>\n    </thead>\n    <tbody>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><code>exact_match</code></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${fb.exact_match || 0}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pct(fb.exact_match || 0, summary.scored_rows)}%</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><code>vertical_misclassification</code></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${fb.vertical_misclassification || 0}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pct(fb.vertical_misclassification || 0, summary.scored_rows)}%</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><code>theme_misclassification</code></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${fb.theme_misclassification || 0}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pct(fb.theme_misclassification || 0, summary.scored_rows)}%</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><code>both_misclassified</code></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${fb.both_misclassified || 0}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pct(fb.both_misclassified || 0, summary.scored_rows)}%</td></tr>\n      <tr><td style=\"padding:6px;border:1px solid #ddd;\"><code>false_negative_drop</code></td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${fb.false_negative_drop || 0}</td><td style=\"padding:6px;border:1px solid #ddd;text-align:center;\">${pct(fb.false_negative_drop || 0, summary.scored_rows)}%</td></tr>\n    </tbody>\n  </table>\n\n  <h3>3. Mismatch Audit Log (${mismatches.length} Rows)</h3>\n  <table style=\"border-collapse:collapse;width:100%;font-size:12px;\">\n    <thead>\n      <tr style=\"background:#f3f4f6;\">\n        <th style=\"padding:6px;border:1px solid #ddd;\">#</th>\n        <th style=\"padding:6px;border:1px solid #ddd;text-align:left;\">Record ID</th>\n        <th style=\"padding:6px;border:1px solid #ddd;text-align:left;\">Human Label</th>\n        <th style=\"padding:6px;border:1px solid #ddd;text-align:left;\">AI Label</th>\n        <th style=\"padding:6px;border:1px solid #ddd;text-align:left;\">Failure Type</th>\n      </tr>\n    </thead>\n    <tbody>${mismatchHtmlRows}</tbody>\n  </table>\n  <p style=\"margin-top:12px;color:#555;font-size:12px;\">Full Markdown report attached.</p>\n</div>`;\n\nreturn [{\n  json: {\n    subject: `Urban Company QA Golden Set Score Report (${humanStamp})`,\n    filename: `UC_QA_Golden_Set_Score_Report_${fileStamp}.md`,\n    report_md: reportMd,\n    report_html: reportHtml\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "id": "7f890353-d87a-4a28-b7a7-7215d1e3b77f",
+      "name": "Build QA Markdown & HTML"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "report_md",
+        "options": {
+          "fileName": "={{ $json.filename }}"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1104,
+        0
+      ],
+      "id": "d96a0f09-6f61-4e6b-887c-c39a4a98b556",
+      "name": "Convert to MD File"
+    },
+    {
+      "parameters": {
+        "sendTo": "<YOUR_EMAIL_ADDRESS>",
+        "subject": "={{ $('Build QA Markdown & HTML').first().json.subject }}",
+        "message": "={{ $('Build QA Markdown & HTML').first().json.report_html }}",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        0
+      ],
+      "id": "6fcac62d-f5bc-4a33-9722-266098d9b050",
+      "name": "Send QA Report Email",
+      "webhookId": "3b9ba48b-fc5d-4530-b9b3-062e5bc527dd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "l8GWWuwyJPkD1eTh",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read Evidence Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Evidence Log": {
+      "main": [
+        [
+          {
+            "node": "Score Golden Set & Build Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Golden Set & Build Batch": {
+      "main": [
+        [
+          {
+            "node": "Write QA Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write QA Results": {
+      "main": [
+        [
+          {
+            "node": "Build QA Markdown & HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build QA Markdown & HTML": {
+      "main": [
+        [
+          {
+            "node": "Convert to MD File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to MD File": {
+      "main": [
+        [
+          {
+            "node": "Send QA Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "6812eb92-8aae-46da-8bc0-7b9da5621060",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "78e03ab888cc67a763af313541b8b6f9e3889bef4a7875ff86fcc18910f77762"
+  },
+  "nodeGroups": [],
+  "id": "juvaR6UVqRPeFbFI",
+  "tags": []
+}

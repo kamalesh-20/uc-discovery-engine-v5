@@ -1,0 +1,1257 @@
+{
+  "name": "UC_02_Extract_and_DeBias",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2304,
+        -272
+      ],
+      "id": "ee936f45-3eb4-4dc4-acc0-1fa75c1e4ace",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "raw_feedback",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1840,
+        -160
+      ],
+      "id": "5183faff-1d9e-4f6e-8d34-2c929275a7d9",
+      "name": "Read Raw Feedback",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const audit = $('Build Filter Audit Updates').first().json;\nconst batch = audit.eligible_batch || [];\nconst eligibleTotal = Number(audit.eligible_total || 0);\n\nif (batch.length === 0) {\n  return [{ json: { _empty_signal: true, _eligible_total: 0 } }];\n}\n\nreturn batch.map(row => ({\n  json: { ...row, _eligible_total: eligibleTotal, _empty_signal: false }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        -144
+      ],
+      "id": "c8ad0745-0d68-4348-95eb-5fe5aef70953",
+      "name": "Filter & Cap 150 Rows"
+    },
+    {
+      "parameters": {
+        "batchSize": 10,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -304,
+        -144
+      ],
+      "id": "4fd2f833-7d11-4ee4-a0aa-1885518f62cb",
+      "name": "Batch 10 Rows"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst payload = rows.map(r => ({\n  record_id: r.record_id,\n  source: r.source,\n  source_bias_tier: r.source_bias_tier,\n  rating: r.rating ?? '',\n  date: r.date || '',\n  text: String(r.text || '').slice(0, 1200)\n}));\nconst orig_map = {};\nfor (const r of rows) orig_map[r.record_id] = r;\nreturn [{ json: { batch_json: JSON.stringify(payload), orig_map } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        -48
+      ],
+      "id": "6818e09b-fcfb-4828-ae13-58828c11d879",
+      "name": "Pack Batch Payload"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    systemInstruction: {\n      parts: [{\n        text: \"You are a product discovery analyst for Urban Company India ONLY (strictly exclude InstaHelp, maid/househelp/domestic-help/cook services, and all non-India countries: UAE, Saudi Arabia, Singapore, Australia, US, UK, NZ, Canada). For each input object, return a JSON array with one object per record_id using ONLY evidence present in the text. Use 'unknown' or 'not_mentioned' if absent. Never guess demographics.\\n\\nFirst-person customer voice, spam & scope rule: Set confidence to 0.0 if the text is NOT genuine first-person customer feedback or a real customer question about Urban Company India or Indian home-service alternatives. Specifically set confidence to 0.0 for: corporate PR/company blogs ('we saw a surge', 'At UC, we...'), business/marketing case studies ('They focused first on affluent users...'), LinkedIn company/founder bios, news/press articles, competitor ads/vendor pitches (e.g. promoting Housy/Nakoda/other apps), SEO/affiliate listicles, InstaHelp/maid/domestic-help/cook services, or non-India markets/services (Taskrabbit, Dubai, Australia, UK, US, NYC, Canada, AED/AUD/GBP/USD).\\n\\nPII & Anonymization rule: NEVER include any personal name of a partner, technician, or customer in quote_verbatim or any field. Replace personal names with [Partner] or [Customer].\\n\\nPre-booking rule: If the user has not booked yet and is asking what is included or how a service works, set repeat_status to 'never_used_uc', sentiment to 'neutral_question', and silent_churn_signal to false.\\n\\nAllowed sentiment: ['positive', 'negative', 'neutral_question']\\nAllowed service_vertical: ['beauty_salon_women', 'mens_grooming', 'makeup_events', 'spa_massage', 'cleaning_pest', 'appliances_repairs', 'multi_category', 'unknown']\\nAllowed repeat_status: ['returned', 'one_and_done_churned', 'switched_off_platform', 'never_used_uc', 'unclear']\\nAllowed off_app_alternative: ['local_vendor_parlor', 'direct_uc_partner_poaching', 'society_whatsapp_group', 'neighbour_family_referral', 'diy', 'competitor_app', 'none_mentioned']\\nAllowed unmet_need_tag: ['partner_consistency_rebooking', 'forgotten_maintenance_trigger', 'post_service_warranty_followup', 'pricing_upsell_shock', 'slot_availability_peak', 'quality_hygiene_gap', 'cross_category_unawareness', 'off_platform_disintermediation', 'cancellation_reschedule_friction', 'pre_booking_clarity_onboarding', 'support_resolution_failure', 'other']\\n\\nReturn keys: record_id, sentiment, service_vertical, repeat_status, post_booking_expectation, need_trigger, off_app_alternative, quote_verbatim (max 25 words, anonymized), unmet_need_tag, silent_churn_signal (boolean), confidence (0.0 to 1.0).\"\n      }]\n    },\n    contents: [{ parts: [{ text: $json.batch_json }] }],\n    generationConfig: { responseMimeType: \"application/json\", temperature: 0.1 }\n  })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        144,
+        -48
+      ],
+      "id": "8ccab157-b71a-4f12-88ca-dea727426551",
+      "name": "Gemini Structured Extract",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "M8bA0KThd0qphsqa",
+          "name": "Gemini HTTP Key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const weights = {\n  complaint_heavy: 0.5,\n  balanced_review: 1.5,\n  reddit_branded: 1.25,\n  social_discussion: 1.2,\n  balanced_forum: 1.3,\n  silent_churn_unbranded: 1.75\n};\n\nconst resp = $input.first().json;\n\nif (resp.error) {\n  throw new Error(`Gemini API Error: ${JSON.stringify(resp.error).slice(0, 400)}`);\n}\n\nconst origMap = $('Pack Batch Payload').last().json.orig_map || {};\nconst parts = resp.candidates?.[0]?.content?.parts || [];\nconst textPart = parts.find(p => p.text && !p.thought) || parts[parts.length - 1];\nlet rawText = (textPart?.text || '')\n  .replace(/^```json\\s*/i, '')\n  .replace(/```$/i, '')\n  .trim();\n\nif (!rawText) {\n  throw new Error(`Empty Gemini text. Full response: ${JSON.stringify(resp).slice(0, 400)}`);\n}\n\nlet parsed = [];\ntry {\n  const obj = JSON.parse(rawText);\n  if (Array.isArray(obj)) {\n    parsed = obj;\n  } else {\n    const firstArray = Object.values(obj).find(v => Array.isArray(v));\n    parsed = firstArray || [obj];\n  }\n} catch (e) {\n  throw new Error(`JSON parse failed: ${e.message} | Snippet: ${rawText.slice(0, 300)}`);\n}\n\nconst returnedIds = new Set();\nconst out = [];\n\nfor (const row of parsed) {\n  if (!row || !row.record_id) continue;\n  const id = String(row.record_id).trim();\n  if (!origMap[id] || returnedIds.has(id)) continue;\n  returnedIds.add(id);\n\n  const orig = origMap[id];\n  const tier = orig.source_bias_tier || 'unknown';\n  const sentiment = String(row.sentiment || 'negative').toLowerCase();\n  const repeatStatus = String(row.repeat_status || 'unclear').toLowerCase();\n  const isSilentChurn = (repeatStatus === 'never_used_uc' || sentiment === 'positive')\n    ? false\n    : Boolean(row.silent_churn_signal || tier === 'silent_churn_unbranded');\n\n  out.push({\n    json: {\n      record_id: id,\n      source: orig.source || 'unknown',\n      source_weight: weights[tier] ?? 1.0,\n      rating: orig.rating ?? '',\n      date: orig.date || '',\n      sentiment,\n      silent_churn_signal: isSilentChurn,\n      service_vertical: row.service_vertical || 'unknown',\n      repeat_status: repeatStatus,\n      post_booking_expectation: row.post_booking_expectation || 'not_mentioned',\n      need_trigger: row.need_trigger || 'not_mentioned',\n      off_app_alternative: row.off_app_alternative || 'none_mentioned',\n      quote_verbatim: String(row.quote_verbatim || '').slice(0, 220),\n      unmet_need_tag: row.unmet_need_tag || 'other',\n      confidence: Number(row.confidence || 0),\n      failure_type: 'low_confidence_rejected',\n      text_snippet: String(orig.text || '').slice(0, 250)\n    }\n  });\n}\n\nif (out.length === 0) {\n  throw new Error(`Parsed ${parsed.length} items, but 0 record_ids matched origMap. Sample parsed: ${JSON.stringify(parsed[0]).slice(0, 250)}`);\n}\n\nfor (const id of Object.keys(origMap)) {\n  if (returnedIds.has(id)) continue;\n  const orig = origMap[id];\n  const tier = orig.source_bias_tier || 'unknown';\n  out.push({\n    json: {\n      record_id: id,\n      source: orig.source || 'unknown',\n      source_weight: weights[tier] ?? 1.0,\n      rating: orig.rating ?? '',\n      date: orig.date || '',\n      sentiment: 'neutral_question',\n      silent_churn_signal: false,\n      service_vertical: 'unknown',\n      repeat_status: 'unclear',\n      post_booking_expectation: 'not_mentioned',\n      need_trigger: 'not_mentioned',\n      off_app_alternative: 'none_mentioned',\n      quote_verbatim: '',\n      unmet_need_tag: 'other',\n      confidence: 0,\n      failure_type: 'gemini_omitted_record',\n      text_snippet: String(orig.text || '').slice(0, 250)\n    }\n  });\n}\n\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        -48
+      ],
+      "id": "3071b8ad-2818-4555-b0fd-986f11f83271",
+      "name": "Apply Bias Weights & Split"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "0cf93a5f-da9a-4002-9af4-b07ed7e14365",
+              "leftValue": "={{ Number($json.confidence) }}",
+              "rightValue": 0.6,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        592,
+        -48
+      ],
+      "id": "85413a32-448a-43f1-b2b0-cc95b02f072e",
+      "name": "Confidence >= 0.6?"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1241176081,
+          "mode": "list",
+          "cachedResultName": "structured_signals",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1241176081"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_weight",
+              "displayName": "source_weight",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "silent_churn_signal",
+              "displayName": "silent_churn_signal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_vertical",
+              "displayName": "service_vertical",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "household_type",
+              "displayName": "household_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "acquisition_channel",
+              "displayName": "acquisition_channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "repeat_status",
+              "displayName": "repeat_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "post_booking_expectation",
+              "displayName": "post_booking_expectation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "need_trigger",
+              "displayName": "need_trigger",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "off_app_alternative",
+              "displayName": "off_app_alternative",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "quote_verbatim",
+              "displayName": "quote_verbatim",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "unmet_need_tag",
+              "displayName": "unmet_need_tag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1040,
+        -144
+      ],
+      "id": "8286dae3-1cc1-42a3-b59b-e1e5e9053c1b",
+      "name": "Append structured_signals",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1927263707,
+          "mode": "list",
+          "cachedResultName": "ai_evidence_log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=1927263707"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "record_id": "={{ $json.record_id }}",
+            "text_snippet": "={{ $json.text_snippet }}",
+            "ai_vertical": "={{ $json.service_vertical }}",
+            "ai_theme": "={{ $json.unmet_need_tag }}",
+            "failure_type": "={{ $json.failure_type || 'low_confidence_rejected' }}",
+            "prompt_fix_version": "v5"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text_snippet",
+              "displayName": "text_snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "human_vertical",
+              "displayName": "human_vertical",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_vertical",
+              "displayName": "ai_vertical",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "human_theme",
+              "displayName": "human_theme",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_theme",
+              "displayName": "ai_theme",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "match_bool",
+              "displayName": "match_bool",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "failure_type",
+              "displayName": "failure_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "prompt_fix_version",
+              "displayName": "prompt_fix_version",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1040,
+        112
+      ],
+      "id": "1f9ffab6-43ac-4d0a-9853-a542656309df",
+      "name": "Log Low Confidence",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "raw_feedback",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "record_id": "={{ $json.record_id }}",
+            "processed": "TRUE"
+          },
+          "matchingColumns": [
+            "record_id"
+          ],
+          "schema": [
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_bias_tier",
+              "displayName": "source_bias_tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "city_hint",
+              "displayName": "city_hint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_instahelp",
+              "displayName": "is_instahelp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processed",
+              "displayName": "processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        -832
+      ],
+      "id": "15809239-7c1e-4047-be8d-32c3d9576a46",
+      "name": "Mark Raw Processed",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "run_count",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -2304,
+        -64
+      ],
+      "id": "1dd0b22b-6d69-46a0-96d9-8c40b605d65d",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const incoming = $input.first()?.json || {};\nreturn [{ json: { run_count: Number(incoming.run_count || 1) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2032,
+        -160
+      ],
+      "id": "66e54842-4ffe-41c4-a8a8-3fb62af63e4d",
+      "name": "Init Run Counter"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "299e5ec7-1469-4982-83b1-c08d1934e453",
+              "leftValue": "={{ Boolean($json._empty_signal) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -656,
+        -144
+      ],
+      "id": "950dab69-ee9d-4497-9c51-57fc0d1a9eb3",
+      "name": "Has Eligible Rows?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const { text_snippet, failure_type, ...cleanRow } = item.json;\n  return { json: cleanRow };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        -144
+      ],
+      "id": "7b044142-18fd-4dea-b27f-73876644db42",
+      "name": "Drop Internal Fields"
+    },
+    {
+      "parameters": {
+        "amount": 12
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        912,
+        -832
+      ],
+      "id": "4a23ff46-f9b7-45d9-a614-b25b766afb98",
+      "name": "Throttle 12s",
+      "webhookId": "79443a6e-aed0-4bd0-983f-010218f6bc10"
+    },
+    {
+      "parameters": {
+        "jsCode": "const currentRun = Number($('Init Run Counter').first().json.run_count || 1);\nconst eligibleTotal = Number($('Filter & Cap 150 Rows').first().json._eligible_total || 0);\nconst moreRowsLeft = eligibleTotal > 150;\nconst nextRun = currentRun + 1;\nconst hitLimit = moreRowsLeft && nextRun > 20;\nreturn [{\n  json: {\n    current_run: currentRun,\n    next_run: nextRun,\n    eligible_before_this_run: eligibleTotal,\n    more_rows_left: moreRowsLeft,\n    hit_limit: hitLimit\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -80,
+        -240
+      ],
+      "id": "ce4b1a60-7346-4cf1-90e3-ff5dc2771cca",
+      "name": "Check Circuit Breaker"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.hit_limit }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "e1499bd6-aedd-43d7-b625-495a15de4a92"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hit Cap"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "1f495e28-72eb-4ea4-979b-f3470c1e34cb",
+                    "leftValue": "={{ $json.more_rows_left }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Continue Drain"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Drain Done"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        144,
+        -256
+      ],
+      "id": "a5d6dce4-137e-41af-8a70-feb2e5631626",
+      "name": "Route Next Step"
+    },
+    {
+      "parameters": {
+        "sendTo": "<YOUR_EMAIL_ADDRESS>",
+        "subject": "ALERT: UC Workflow 2 hit max_runs (20)",
+        "emailType": "text",
+        "message": "=Workflow 2 stopped at run {{ $json.current_run }} with {{ $json.eligible_before_this_run }} rows still eligible. Check raw_feedback processed column before restarting.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        368,
+        -592
+      ],
+      "id": "56ea924c-a7d0-4b99-a144-f02b843bb2ad",
+      "name": "Alert Hit Cap",
+      "webhookId": "4c6b939a-bef0-4e29-8ade-57ce7c604b08",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "l8GWWuwyJPkD1eTh",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "p70kC6fPpk12aLNG",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/p70kC6fPpk12aLNG",
+          "cachedResultName": "UC_02_Extract_and_DeBias"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_count": "={{ $json.next_run }}"
+          },
+          "matchingColumns": [
+            "run_count"
+          ],
+          "schema": [
+            {
+              "id": "run_count",
+              "displayName": "run_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        368,
+        -400
+      ],
+      "id": "bf329c69-8465-4e02-963a-a5586694099d",
+      "name": "Continue W2 Drain"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "B7cT571atifTHatZ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/B7cT571atifTHatZ",
+          "cachedResultName": "UC_03_Opportunity_Sizing_and_QA"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        368,
+        -208
+      ],
+      "id": "a4a1e363-4234-479d-b03c-2299d954bc1c",
+      "name": "Trigger Workflow 3"
+    },
+    {
+      "parameters": {
+        "jsCode": "const allRows = $input.all();\nconst instaRegex = /\\b(insta\\s*help|instant\\s*help|maids?|house\\s*help|domestic\\s*help|jhadu|pocha|kaamwali|bai|(?:home|daily|part[\\-\\s]?time|monthly)\\s+cook)\\b/i;\nconst blockedUrlRegex = /(urbancompany\\.com\\.au|(?:au|nz|ca|uk)\\.trustpilot\\.com|secretspa\\.co\\.uk|herespa\\.com|code-beautiful\\.com|justlife\\.com|trustpilot\\.com\\/review\\/.+\\?page=|mouthshut\\.com\\/product-reviews\\/|linkedin\\.com\\/(?:company|in)\\/|reddit\\.com\\/r\\/(?:AskNYC|nyc|newyork|london|AskUK|unitedkingdom|sydney|melbourne|australia|dubai|uae|singapore|toronto|vancouver|canada)\\b)/i;\nconst nonIndiaTextRegex = /\\b(taskrabbit|dubai|abu dhabi|sharjah|riyadh|jeddah|saudi|singapore|sydney|melbourne|australia|new zealand|nyc|new york|manhattan|brooklyn|london|united kingdom|usa|toronto|vancouver|canada|aed|sar|sgd|aud|gbp|cad|usd)\\b/i;\nconst normText = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 100);\n\nconst seenText = new Set();\nfor (const item of allRows) {\n  if (String(item.json.processed || '').toLowerCase() === 'true') {\n    const key = normText(item.json.text);\n    if (key) seenText.add(key);\n  }\n}\n\nconst updates = [];\nconst unprocessedEligible = [];\nconst counts = {\n  eligible_processed: 0,\n  eligible_pending: 0,\n  macro_benchmark_ir: 0,\n  instahelp_excluded: 0,\n  text_too_short: 0,\n  blocked_url_or_directory_page: 0,\n  non_india_text: 0,\n  duplicate_text: 0\n};\n\nfor (let idx = 0; idx < allRows.length; idx++) {\n  const j = allRows[idx].json;\n  const rowNum = j.row_number || (idx + 2);\n  const currentStatus = String(j.filter_status || '').trim().toLowerCase();\n  const isProcessed = String(j.processed || '').toLowerCase() === 'true';\n\n  let status = '';\n  let reason = '';\n\n  if (isProcessed) {\n    status = 'eligible';\n    reason = 'passed';\n    counts.eligible_processed++;\n  } else {\n    const text = String(j.text || '').trim();\n    const url = String(j.url || '');\n    const isInsta = String(j.is_instahelp || '').toLowerCase() === 'true' || instaRegex.test(text);\n    const isMacro = String(j.source_bias_tier || '').toLowerCase() === 'macro_benchmark';\n    const key = normText(text);\n\n    if (isMacro) {\n      status = 'filtered_out';\n      reason = 'macro_benchmark_ir';\n      counts.macro_benchmark_ir++;\n    } else if (isInsta) {\n      status = 'filtered_out';\n      reason = 'instahelp_excluded';\n      counts.instahelp_excluded++;\n    } else if (text.length < 40) {\n      status = 'filtered_out';\n      reason = 'text_too_short';\n      counts.text_too_short++;\n    } else if (blockedUrlRegex.test(url)) {\n      status = 'filtered_out';\n      reason = 'blocked_url_or_directory_page';\n      counts.blocked_url_or_directory_page++;\n    } else if (nonIndiaTextRegex.test(text)) {\n      status = 'filtered_out';\n      reason = 'non_india_text';\n      counts.non_india_text++;\n    } else if (seenText.has(key)) {\n      status = 'filtered_out';\n      reason = 'duplicate_text';\n      counts.duplicate_text++;\n    } else {\n      seenText.add(key);\n      status = 'eligible';\n      reason = 'passed';\n      counts.eligible_pending++;\n      unprocessedEligible.push(j);\n    }\n  }\n\n  if (!currentStatus || currentStatus === 'pending') {\n    updates.push({\n      range: `raw_feedback!J${rowNum}:K${rowNum}`,\n      values: [[status, reason]]\n    });\n  }\n}\n\nreturn [{\n  json: {\n    update_count: updates.length,\n    eligible_total: unprocessedEligible.length,\n    audit_summary: counts,\n    batch_body: JSON.stringify({\n      valueInputOption: 'USER_ENTERED',\n      data: updates\n    }),\n    eligible_batch: unprocessedEligible.slice(0, 150)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1632,
+        -160
+      ],
+      "id": "17de3e7a-87c9-4abc-8b95-136df45319ea",
+      "name": "Build Filter Audit Updates"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "84798f0e-80f6-4698-8c79-e08fb27438bd",
+              "leftValue": "={{ $json.update_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -1408,
+        -160
+      ],
+      "id": "49030061-1605-41f4-84da-c0befe77985d",
+      "name": "Has Untagged Rows?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/values:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.batch_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -1184,
+        -256
+      ],
+      "id": "9948b482-15ba-4d5d-afd2-e500eb9f6211",
+      "name": "Bulk Write Filter Status",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Init Run Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Raw Feedback": {
+      "main": [
+        [
+          {
+            "node": "Build Filter Audit Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Cap 150 Rows": {
+      "main": [
+        [
+          {
+            "node": "Has Eligible Rows?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch 10 Rows": {
+      "main": [
+        [
+          {
+            "node": "Check Circuit Breaker",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pack Batch Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pack Batch Payload": {
+      "main": [
+        [
+          {
+            "node": "Gemini Structured Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Structured Extract": {
+      "main": [
+        [
+          {
+            "node": "Apply Bias Weights & Split",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Bias Weights & Split": {
+      "main": [
+        [
+          {
+            "node": "Mark Raw Processed",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Confidence >= 0.6?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confidence >= 0.6?": {
+      "main": [
+        [
+          {
+            "node": "Drop Internal Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Low Confidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Raw Processed": {
+      "main": [
+        [
+          {
+            "node": "Throttle 12s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Init Run Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Run Counter": {
+      "main": [
+        [
+          {
+            "node": "Read Raw Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Eligible Rows?": {
+      "main": [
+        [
+          {
+            "node": "Batch 10 Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger Workflow 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Drop Internal Fields": {
+      "main": [
+        [
+          {
+            "node": "Append structured_signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Throttle 12s": {
+      "main": [
+        [
+          {
+            "node": "Batch 10 Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Circuit Breaker": {
+      "main": [
+        [
+          {
+            "node": "Route Next Step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Next Step": {
+      "main": [
+        [
+          {
+            "node": "Alert Hit Cap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continue W2 Drain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger Workflow 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Filter Audit Updates": {
+      "main": [
+        [
+          {
+            "node": "Has Untagged Rows?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Untagged Rows?": {
+      "main": [
+        [
+          {
+            "node": "Bulk Write Filter Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter & Cap 150 Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bulk Write Filter Status": {
+      "main": [
+        [
+          {
+            "node": "Filter & Cap 150 Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "bbbfe0e6-e006-43d5-8bef-55897c1d262c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "78e03ab888cc67a763af313541b8b6f9e3889bef4a7875ff86fcc18910f77762"
+  },
+  "nodeGroups": [],
+  "id": "p70kC6fPpk12aLNG",
+  "tags": []
+}

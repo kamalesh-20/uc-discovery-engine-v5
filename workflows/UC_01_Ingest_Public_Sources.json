@@ -1,0 +1,1012 @@
+{
+  "name": "UC_01_Ingest_Public_Sources",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        512
+      ],
+      "id": "6e380ac0-7cb2-4ecf-8a6a-8f77fee1163a",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  // Source 3: Trustpilot & Consumer Complaint Forums (Brand-clean, country-open)\n  { json: { source: 'complaints_in', tier: 'complaint_heavy', city_hint: 'unknown', query: '\"Urban Company\" (salon OR makeup OR facial OR haircut) experience complaint repeat', include_domains: ['trustpilot.com', 'consumercomplaints.in', 'mouthshut.com', 'voxya.com'] } },\n  { json: { source: 'complaints_in', tier: 'complaint_heavy', city_hint: 'unknown', query: '\"Urban Company\" (AC OR RO OR washing machine OR cleaning OR pest) warranty repeat', include_domains: ['trustpilot.com', 'consumercomplaints.in', 'mouthshut.com', 'voxya.com'] } },\n\n  // Source 4: Reddit Branded + Silent-Churn Unbranded (India)\n  { json: { source: 'reddit_in', tier: 'reddit_branded', city_hint: 'tier1_multi', query: 'site:reddit.com/r/india OR site:reddit.com/r/bangalore OR site:reddit.com/r/mumbai \"Urban Company\" (salon OR AC OR cleaning OR RO)', include_domains: ['reddit.com'] } },\n  { json: { source: 'reddit_in', tier: 'reddit_branded', city_hint: 'tier1_multi', query: 'site:reddit.com/r/delhi OR site:reddit.com/r/hyderabad OR site:reddit.com/r/pune OR site:reddit.com/r/chennai \"Urban Company\" repeat OR stopped OR local', include_domains: ['reddit.com'] } },\n  { json: { source: 'reddit_in', tier: 'reddit_branded', city_hint: 'unknown', query: 'site:reddit.com/r/IndianSkincareAddicts OR site:reddit.com/r/IndianBeautyTalks \"Urban Company\" salon OR waxing OR facial OR makeup', include_domains: ['reddit.com'] } },\n  { json: { source: 'reddit_in', tier: 'silent_churn_unbranded', city_hint: 'unknown', query: 'site:reddit.com (\"salon at home\" OR \"AC service\" OR \"bathroom cleaning\" OR \"pest control\" OR \"RO filter\") (WhatsApp OR local OR society OR alternate) India', include_domains: ['reddit.com'] } },\n\n  // Source 5: Social Media (X, Quora, LinkedIn)\n  { json: { source: 'social_in', tier: 'social_discussion', city_hint: 'unknown', query: '\"Urban Company\" (salon OR facial OR makeup OR haircut) India review repeat', include_domains: ['x.com', 'twitter.com', 'quora.com', 'linkedin.com'] } },\n  { json: { source: 'social_in', tier: 'social_discussion', city_hint: 'unknown', query: '\"Urban Company\" (bathroom cleaning OR sofa cleaning OR AC service OR RO) India', include_domains: ['x.com', 'twitter.com', 'quora.com', 'linkedin.com'] } },\n  { json: { source: 'social_in', tier: 'silent_churn_unbranded', city_hint: 'unknown', query: '(\"home salon\" OR \"AC technician\" OR \"deep cleaning\") local vs Urban Company India', include_domains: ['x.com', 'twitter.com', 'quora.com', 'linkedin.com'] } },\n\n  // Source 8: Other Public Indian Forums\n  { json: { source: 'indian_forums', tier: 'balanced_forum', city_hint: 'unknown', query: '\"Urban Company\" (AC OR RO OR cleaning OR salon) repeat OR \"local technician\" OR \"WhatsApp group\" India', include_domains: ['team-bhp.com', 'desidime.com', 'teamblind.com', 'medium.com'] } },\n  { json: { source: 'indian_forums', tier: 'silent_churn_unbranded', city_hint: 'unknown', query: '(\"AC servicing\" OR \"RO service\" OR \"bathroom cleaning\" OR \"parlour at home\") society OR neighbour OR local India', include_domains: ['team-bhp.com', 'desidime.com', 'teamblind.com', 'medium.com'] } }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        -64
+      ],
+      "id": "7418a399-d2f5-401a-a40e-0fffe8600057",
+      "name": "Tavily Queries"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    query: $json.query,\n    search_depth: \"basic\",\n    max_results: 20,\n    include_domains: $json.include_domains,\n    exclude_domains: [\n      \"urbancompany.com\",\n      \"secretspa.co.uk\",\n      \"herespa.com\",\n      \"code-beautiful.com\",\n      \"justlife.com\"\n    ]\n  })\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        640,
+        -64
+      ],
+      "id": "6a4b322a-8f82-46f9-bd40-c13f8cf499fa",
+      "name": "Tavily Search",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OHsmVhKsL5oeRWOX",
+          "name": "Tavily API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const queries = $('Tavily Queries').all();\nconst makeId = (str) => {\n  let h = 0;\n  for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;\n  return Math.abs(h).toString(36);\n};\n\nconst out = [];\nitems.forEach((item, idx) => {\n  const meta = queries[idx]?.json || {};\n  for (const r of (item.json.results || [])) {\n    out.push({\n      json: {\n        native_id: makeId(r.url || `${idx}_${out.length}`),\n        source: meta.source || 'tavily_web',\n        source_bias_tier: meta.tier || 'web_discussion',\n        rating: '',\n        date: r.published_date || '',\n        city_hint: meta.city_hint || 'unknown',\n        text: `${r.title || ''}. ${r.content || ''}`.trim(),\n        url: r.url || ''\n      }\n    });\n  }\n});\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        -64
+      ],
+      "id": "13ac8a6c-9d20-4043-854d-3730dcee9a34",
+      "name": "Normalize Tavily"
+    },
+    {
+      "parameters": {
+        "jsCode": "return Array.from({length: 10}, (_, i) => ({ json: { page: i + 1 } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        224
+      ],
+      "id": "3962cafd-3c8e-4400-9679-4978b1ef4b9d",
+      "name": "Apple App Store Reviews"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        640,
+        224
+      ],
+      "id": "4e38875e-81e3-4c07-b7e1-50783c4c7434",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "amount": 3
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1184,
+        336
+      ],
+      "id": "be1bef5a-d610-49d1-b718-85cdff269625",
+      "name": "Wait",
+      "webhookId": "c5177ba0-5f87-43ba-857e-c4a3776eaef1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of items) {\n  const entries = item.json.feed?.entry || [];\n  for (const e of entries) {\n    const rating = Number(e['im:rating']?.label || 0);\n    if (!rating) continue;\n    out.push({\n      json: {\n        native_id: e.id?.label || String(out.length),\n        source: 'appstore_in',\n        source_bias_tier: rating <= 2 ? 'complaint_heavy' : 'balanced_review',\n        rating,\n        date: e.updated?.label || '',\n        city_hint: 'unknown',\n        text: `${e.title?.label || ''}. ${e.content?.label || ''}`.trim(),\n        url: e.link?.attributes?.href || 'https://apps.apple.com/in/app/id1032480595'\n      }\n    });\n  }\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        128
+      ],
+      "id": "15b1527d-454c-4cb0-813a-dcf571de65fd",
+      "name": "Normalize AppStore"
+    },
+    {
+      "parameters": {
+        "url": "=https://itunes.apple.com/in/rss/customerreviews/page={{$json.page}}/id=1032480595/sortBy=mostRecent/json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        864,
+        320
+      ],
+      "id": "ebc7cc23-779f-42f8-88fd-2cea28e6c247",
+      "name": "Apple App Store Search",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&regionCode=IN&relevanceLanguage=en&maxResults=10&q={{encodeURIComponent($json.query)}}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "<YOUR_YOUTUBE_API_KEY>"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        544
+      ],
+      "id": "caf82205-a4b4-4bc2-bed9-0c74195d30b1",
+      "name": "Youtube Search",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=100&order=relevance&textFormat=plainText&videoId={{ $json.videoId }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "<YOUR_YOUTUBE_API_KEY>"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        928,
+        544
+      ],
+      "id": "987f750e-9734-4df6-a8a9-830bf939cfac",
+      "name": "Youtube Comments",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of items) {\n  for (const c of (item.json.items || [])) {\n    const s = c.snippet?.topLevelComment?.snippet;\n    if (!s?.textDisplay) continue;\n    out.push({\n      json: {\n        native_id: c.id,\n        source: 'youtube_in',\n        source_bias_tier: 'social_discussion',\n        rating: '',\n        date: s.publishedAt || '',\n        city_hint: 'unknown',\n        text: s.textDisplay.trim(),\n        url: `https://www.youtube.com/watch?v=${s.videoId}`\n      }\n    });\n  }\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        544
+      ],
+      "id": "5987ffad-2ed5-4b1b-ba43-a45e538e5129",
+      "name": "Normalize YouTube"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "queryString": "playstore_uc.csv",
+        "limit": 1,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "1xRoMdCJkkya18CB-oAG7MIVqVjrJiTwF",
+            "mode": "list",
+            "cachedResultName": "playstore",
+            "cachedResultUrl": "https://drive.google.com/drive/folders/1xRoMdCJkkya18CB-oAG7MIVqVjrJiTwF"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        400,
+        768
+      ],
+      "id": "3e81e945-608a-4a21-b7da-4793a80d61d4",
+      "name": "Find PlayStore CSV",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7JeASkbb0VMavA9H",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        624,
+        768
+      ],
+      "id": "d9f0f0ce-a620-4b08-9850-36d9642064ea",
+      "name": "PlayStore CSV",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7JeASkbb0VMavA9H",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        848,
+        768
+      ],
+      "id": "b1da9549-6508-4a0f-b1a2-d7db1d8e3581",
+      "name": "Parse PlayStore CSV"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "queryString": "*",
+        "returnAll": true,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "1P2QYOSmPUrBjZ1CyzcOQT0csEJuHES3e",
+            "mode": "list",
+            "cachedResultName": "ir_pdfs",
+            "cachedResultUrl": "https://drive.google.com/drive/folders/1P2QYOSmPUrBjZ1CyzcOQT0csEJuHES3e"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        416,
+        1216
+      ],
+      "id": "6df8a68c-ab1a-4760-93cb-61cb2519dc66",
+      "name": "List IR files",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7JeASkbb0VMavA9H",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 3,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        640,
+        1216
+      ],
+      "id": "a8a14f67-71e7-480b-b450-817481511f35",
+      "name": "Batch 3 IR files"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        864,
+        1216
+      ],
+      "id": "5d264dda-f284-4b82-b2e4-1629924c1c5c",
+      "name": "Download IR file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "7JeASkbb0VMavA9H",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "91dbf925-ff73-41c8-8460-d8bafcb0c827",
+              "leftValue": "={{ $binary.data.fileExtension }}",
+              "rightValue": "=xlsx",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1088,
+        1216
+      ],
+      "id": "316df524-a4a5-4f20-9cad-b8bd1a7e56d8",
+      "name": "Is Excel File?"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "headerRow": true,
+          "includeEmptyCells": false
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        1088
+      ],
+      "id": "cd52397d-a85f-44a5-8cd7-7b7e92233778",
+      "name": "Extract XLSX"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        1312
+      ],
+      "id": "83f8b697-3aca-43d7-aeeb-26ec9e1acd45",
+      "name": "Extract PDF"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1536,
+        1312
+      ],
+      "id": "7dd40611-903b-4338-929b-ccd5b098aa7c",
+      "name": "Combine Extracted IR"
+    },
+    {
+      "parameters": {
+        "jsCode": "const keepRegex = /\\b(repeat|retention|frequency|transacting|cohort|beauty|salon|men|grooming|makeup|cleaning|pest|appliance|ac|ro|service|category|plus|subscription|native|churn|customer|order|nvv|gtv|city|tier)\\b/i;\n\nconst out = [];\nfor (const item of $input.all()) {\n  const fileName = item.binary?.data?.fileName || item.json.info?.Title || 'uc_ir_doc';\n  const cleanFileId = fileName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 14);\n\n  if (item.json.text) {\n    const fullText = item.json.text.replace(/\\s+/g, ' ').trim();\n    for (let i = 0; i < fullText.length; i += 1400) {\n      const chunk = fullText.slice(i, i + 1400);\n      if (keepRegex.test(chunk)) {\n        out.push({\n          json: {\n            native_id: `${cleanFileId}_${i}`,\n            source: 'uc_ir_public',\n            source_bias_tier: 'macro_benchmark',\n            rating: '',\n            date: '2026',\n            city_hint: 'india_macro',\n            text: `[${fileName}] ${chunk}`,\n            url: 'https://investorrelations.urbancompany.com/financials'\n          }\n        });\n      }\n    }\n  } else {\n    const rowStr = Object.entries(item.json)\n      .filter(([_, v]) => v !== null && v !== '')\n      .map(([k, v]) => `${k}: ${v}`)\n      .join(' | ');\n    if (rowStr.length >= 25 && keepRegex.test(rowStr)) {\n      out.push({\n        json: {\n          native_id: `${cleanFileId}_r_${out.length}`,\n          source: 'uc_ir_kpi_xlsx',\n          source_bias_tier: 'macro_benchmark',\n          rating: '',\n          date: '2026',\n          city_hint: 'india_macro',\n          text: `[${fileName}] ${rowStr}`,\n          url: 'https://investorrelations.urbancompany.com/financials'\n        }\n      });\n    }\n  }\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        1024
+      ],
+      "id": "95f89c04-b0ff-49e6-8ba4-a141c94e735f",
+      "name": "Filter & Chunk IR Docs"
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1584,
+        400
+      ],
+      "id": "ef67133f-f671-442a-9d2b-33b334be6a41",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const instaRegex = /\\b(insta\\s*help|instant\\s*help|maids?|house\\s*help|domestic\\s*help|jhadu|pocha|kaamwali|bai|(?:home|daily|part[\\-\\s]?time|monthly)\\s+cook)\\b/i;\nconst phoneRegex = /(\\+91[\\-\\s]?)?([6-9]\\d{9}|0?\\d{2,4}[\\-\\s]?\\d{6,8})/g;\nconst emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const cleanText = String(j.text || '')\n    .replace(phoneRegex, '[PHONE]')\n    .replace(emailRegex, '[EMAIL]')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\n  return {\n    json: {\n      record_id: `${j.source}_${j.native_id}`,\n      source: j.source || 'unknown',\n      source_bias_tier: j.source_bias_tier || 'unknown',\n      rating: j.rating ?? '',\n      date: j.date || '',\n      city_hint: j.city_hint || 'unknown',\n      text: cleanText.slice(0, 1500),\n      url: j.url || '',\n      is_instahelp: instaRegex.test(cleanText),\n      filter_status: 'pending',\n      filter_reason: '',\n      processed: false\n    }\n  };\n}).filter(i => i.json.text.length >= 40);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        448
+      ],
+      "id": "5fde20cc-1b50-48c7-9699-0505fefe5592",
+      "name": "Scrub PII & Flag InstaHelp"
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "record_id",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        2032,
+        448
+      ],
+      "id": "84094cf2-4d8b-45bd-a645-3dfa6b5227f4",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU",
+          "mode": "list",
+          "cachedResultName": "UC_Discovery_DB",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "raw_feedback",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_bias_tier",
+              "displayName": "source_bias_tier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "city_hint",
+              "displayName": "city_hint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_instahelp",
+              "displayName": "is_instahelp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processed",
+              "displayName": "processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2256,
+        448
+      ],
+      "id": "afddcdd8-117d-4280-94b2-af2d333f2b2f",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GwRMfrcEmSsYI95y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  'Urban Company salon at home review India',\n  'Urban Company AC service cleaning review',\n  'Urban Company bathroom deep cleaning review',\n  'Urban Company makeup review India',\n  'Indian home deep cleaning routine tips'\n].map(q => ({ json: { query: q } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        544
+      ],
+      "id": "d6ca78c6-d93d-4444-b556-77b6ce74f405",
+      "name": "YouTube Queries"
+    },
+    {
+      "parameters": {
+        "jsCode": "const videoIds = new Set();\nfor (const item of $input.all()) {\n  for (const v of (item.json.items || [])) {\n    if (v.id?.videoId) videoIds.add(v.id.videoId);\n  }\n}\nreturn Array.from(videoIds).map(id => ({ json: { videoId: id } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        544
+      ],
+      "id": "28a86986-9f12-4d78-9af3-38929cd24e4c",
+      "name": "Extract Video IDs"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Tavily Queries",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Apple App Store Reviews",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "YouTube Queries",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Find PlayStore CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "List IR files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Queries": {
+      "main": [
+        [
+          {
+            "node": "Tavily Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Search": {
+      "main": [
+        [
+          {
+            "node": "Normalize Tavily",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apple App Store Reviews": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Normalize AppStore",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apple App Store Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apple App Store Search": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Youtube Search": {
+      "main": [
+        [
+          {
+            "node": "Extract Video IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Youtube Comments": {
+      "main": [
+        [
+          {
+            "node": "Normalize YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find PlayStore CSV": {
+      "main": [
+        [
+          {
+            "node": "PlayStore CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PlayStore CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse PlayStore CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List IR files": {
+      "main": [
+        [
+          {
+            "node": "Batch 3 IR files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch 3 IR files": {
+      "main": [
+        [
+          {
+            "node": "Filter & Chunk IR Docs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download IR file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download IR file": {
+      "main": [
+        [
+          {
+            "node": "Is Excel File?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Excel File?": {
+      "main": [
+        [
+          {
+            "node": "Extract XLSX",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract XLSX": {
+      "main": [
+        [
+          {
+            "node": "Combine Extracted IR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF": {
+      "main": [
+        [
+          {
+            "node": "Combine Extracted IR",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Combine Extracted IR": {
+      "main": [
+        [
+          {
+            "node": "Batch 3 IR files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Tavily": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize AppStore": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize YouTube": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Parse PlayStore CSV": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Filter & Chunk IR Docs": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Scrub PII & Flag InstaHelp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrub PII & Flag InstaHelp": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube Queries": {
+      "main": [
+        [
+          {
+            "node": "Youtube Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Video IDs": {
+      "main": [
+        [
+          {
+            "node": "Youtube Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "d5e6f51f-0d2e-4450-8871-4782cda87b6a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "78e03ab888cc67a763af313541b8b6f9e3889bef4a7875ff86fcc18910f77762"
+  },
+  "nodeGroups": [],
+  "id": "sUDwFhMRHTPkW05M",
+  "tags": []
+}
