@@ -3,7 +3,7 @@
 Public repository hosting the 4 production n8n workflow blueprints (`workflows/`), the v5.0 Master Guide (`docs/`), and a serverless read-only live tester (`public/` + `netlify/functions/analyze.js`) that mirrors `UC_02_Extract_and_DeBias` guardrails and extraction logic.
 
 ## Live Tester
-- Hosted on Netlify: `https://<your-site>.netlify.app`
+- Hosted on Netlify: `https://uc-discovery-engine-v5.netlify.app`
 
 ## Workflows Included
 1. `workflows/UC_01_Ingest_Public_Sources.json` — Ingests 8 public India sources + 22 IR PDFs, scrubs PII, flags InstaHelp.
