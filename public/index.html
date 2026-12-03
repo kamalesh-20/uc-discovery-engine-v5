@@ -10,6 +10,7 @@
     h1 { margin: 0 0 6px; font-size: 1.4rem; }
     .sub { color: #4b5563; margin: 0 0 8px; font-size: 0.92rem; }
     .sub-note { color: #374151; background: #eff6ff; border-left: 3px solid #1d4ed8; padding: 8px 12px; border-radius: 4px; margin: 0 0 16px; font-size: 0.88rem; }
+    .db-note { color: #4b5563; background: #f3f4f6; border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 6px; margin: 0 0 12px; font-size: 0.84rem; }
     label { display: block; font-weight: 600; font-size: 0.85rem; margin: 12px 0 4px; }
     textarea, input, select { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.92rem; font-family: inherit; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -40,6 +41,7 @@
       <button type="button" class="btn-sample" data-sample="nonindia" aria-pressed="false" onclick="loadSample('nonindia')">Sample 3: Non-India Scope Trap</button>
       <button type="button" class="btn-sample" data-sample="pr" aria-pressed="false" onclick="loadSample('pr')">Sample 4: Corporate PR Trap</button>
     </div>
+    <p class="db-note">Want to test beyond these 4 samples? Open <a href="https://docs.google.com/spreadsheets/d/1T3Pv8AuzkgJrUXw6X0ETLX2pUHzQu9nAQo-NRFT2oeU/edit?usp=sharing" target="_blank" rel="noopener">UC_Discovery_DB (Google Sheet)</a>, copy any customer-voice record from the <code>raw_feedback</code> tab (matching <code>source</code>, <code>source_bias_tier</code>, <code>url</code>, and <code>text</code>), or paste any public home-service review below.</p>
 
     <div class="row">
       <div>
@@ -50,6 +52,7 @@
           <option value="playstore_in">playstore_in</option>
           <option value="complaints_in">complaints_in</option>
           <option value="social_in">social_in</option>
+          <option value="youtube_in">youtube_in</option>
           <option value="indian_forums">indian_forums</option>
         </select>
       </div>
